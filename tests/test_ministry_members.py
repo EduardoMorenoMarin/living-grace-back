@@ -119,6 +119,33 @@ class MinistryMembersTests(unittest.TestCase):
                     self.assertEqual(self.get().status_code, 403)
                 query.assert_not_called()
 
+    def test_listing_excludes_effective_global_admins_for_each_status(self):
+        dual_role_admin = self.member(2)
+        another_admin = self.member(2)
+        self.db.add_all([
+            MinistryMemberRole(id=51, ministry_member_id=dual_role_admin.id, role_id=37),
+            MinistryMemberRole(id=52, ministry_member_id=dual_role_admin.id, role_id=38),
+            MinistryMemberRole(id=53, ministry_member_id=another_admin.id, role_id=37),
+        ])
+        for status, admin in (
+            (MembershipStatus.ACTIVE, self.admin),
+            (MembershipStatus.PENDING, dual_role_admin),
+            (MembershipStatus.INACTIVE, another_admin),
+        ):
+            with self.subTest(status=status):
+                regular_member = self.member(status=status)
+                self.db.add_all([
+                    MinistryMemberRole(id=100 + 2 * regular_member.id, ministry_member_id=regular_member.id, role_id=38),
+                    MinistryMemberRole(id=101 + 2 * regular_member.id, ministry_member_id=regular_member.id, role_id=37,
+                                       revoked_at=datetime.now(timezone.utc)),
+                    MinistryMember(user_id=admin.user_id, ministry_id=1, status=status),
+                ])
+                self.db.commit()
+                response = self.client.get(f"/ministries/1/members?status={status.value}", headers=self.headers)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual([member["user_id"] for member in response.json()["members"]],
+                                 [regular_member.user_id])
+
     def test_missing_invalid_and_expired_authentication(self):
         expired = jwt.encode({"sub": str(self.admin.user_id), "exp": 1},
                              settings.JWT_SECRET_KEY.get_secret_value(), algorithm=settings.JWT_ALGORITHM)
