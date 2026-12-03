@@ -24,6 +24,7 @@ class MinistryMembersRepository:
         self.db = db
 
     def get_member_rows(self, ministry_id: int, status: MembershipStatus = MembershipStatus.ACTIVE) -> Sequence[RowMapping]:
+        global_admin_user_ids = AuthorizationRepository(self.db).global_admin_user_ids_statement()
         eligible = (
             select(
                 MinistryMember.id.label("ministry_member_id"), MinistryMember.ministry_id,
@@ -35,6 +36,7 @@ class MinistryMembersRepository:
                 MinistryMember.status == status,
                 MinistryMember.deleted_at.is_(None),
                 User.status.in_([UserStatus.PENDING, UserStatus.ACTIVE]), User.deleted_at.is_(None),
+                User.id.not_in(global_admin_user_ids),
             ).subquery()
         )
         statement = (
